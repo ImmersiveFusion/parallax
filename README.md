@@ -23,10 +23,10 @@ You will download the example manifest and ask Parallax what it would do with it
 **1. Get the example manifest:**
 
 ```bash
-curl -fsSLo shop.yaml https://raw.githubusercontent.com/ImmersiveFusion/parallax/main/examples/shop.yaml
+curl -fsSLo shop.yaml https://raw.githubusercontent.com/ImmersiveFusion/parallax/v0.2.0/examples/shop.yaml
 ```
 
-This saves [`examples/shop.yaml`](examples/shop.yaml) as `shop.yaml` in the current directory. It describes a small shop with two of your own services and one third-party payment provider.
+This saves [`examples/shop.yaml`](examples/shop.yaml), as released in v0.2.0, as `shop.yaml` in the current directory. It describes a small shop with two of your own services and one third-party payment provider.
 
 **2. Do a dry run.** `-manifest -` reads the manifest from stdin, so you do not need to mount a file:
 
@@ -80,7 +80,7 @@ docker run --rm -i immersivefusion/parallax -manifest - -once < my-system.yaml
 echo "exit code: $?"
 ```
 
-Parallax makes one pass and logs to stderr; the last log line is `msg="pass complete"` with `calls=1 unanswered=0` when your service answered. The exit code is `0` when every call was answered and `1` when any was not, so the same command works as a CI step. Inside the container, `localhost` is the container itself: for a service on your own machine, use `host.docker.internal` on Docker Desktop, or add `--network host` on Linux.
+Parallax makes one pass and logs to stderr; the last log line is `msg="pass complete"` with `calls=1 unanswered=0` when your service answered. If it exits with `2` and `invalid manifest`, or with `1` and `unanswered=1`, check that `baseURL` in `my-system.yaml` has no `<` or `>` left and that the route exists. The exit code is `0` when every call was answered and `1` when any was not, so the same command works as a CI step. Inside the container, `localhost` is the container itself: for a service on your own machine, use `host.docker.internal` on Docker Desktop, or add `--network host` on Linux.
 
 To export Parallax's spans, add `-endpoint <your-otlp-host>:443` (TLS is the default). If your backend needs an API key, `export OTEL_EXPORTER_OTLP_HEADERS="api-key=<your-key>"` and add `-e OTEL_EXPORTER_OTLP_HEADERS` to the `docker run` command; the header name depends on your backend. Drop `-once` to walk the graph continuously, every `run.interval` (60s by default).
 
@@ -110,7 +110,10 @@ The quick start uses the container image. You can also use:
 
 ## Documentation
 
-**[Reference](docs/reference.md)**: modes and exit codes, every flag, the health endpoints, the `parallax/v1` manifest fields and hard limits, what counts as unanswered, the egress guard, span attributes, and the `-results jsonl` format.
+| Page | Read it when |
+|---|---|
+| [Reference](docs/reference.md) | You need the modes and exit codes, a flag, the health endpoints, a manifest field or hard limit, what counts as unanswered, the egress guard, span attributes, or the `-results jsonl` format |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | You want to build from source, check trace propagation end to end, or send a pull request |
 
 ## Related tools
 

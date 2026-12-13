@@ -101,7 +101,7 @@ Each call produces a `parallax probe <node>` span with the HTTP or gRPC client s
 
 An unanswered call still ends its probe span, with an error status. The client span's own status follows the protocol: a gRPC health check that answers `NOT_SERVING` is a successful RPC, so its client span is not an error.
 
-Spans leave the process only when `-endpoint` is set. Without it, trace context is still sent on every call. A failed export is logged but never changes the exit code, so a green `-once` run says no call went unanswered, not that the spans arrived. Calls skipped because `-max-in-flight` calls were already open do not change the exit code, so in CI also fail the job when the pass line reports `skipped` above 0, or raise `-max-in-flight`. Parallax samples every probe trace and marks it sampled in `traceparent`, so a service using a parent-based sampler records every Parallax call.
+Spans leave the process only when `-endpoint` is set. Without it, trace context is still sent on every call. A failed export is logged but never changes the exit code, so a green `-once` run says no call went unanswered, not that the spans arrived. Calls skipped because `-max-in-flight` calls were already open do not change the exit code; the pass line and `-results` report them as `skipped`. Parallax samples every probe trace and marks it sampled in `traceparent`, so a service using a parent-based sampler records every Parallax call.
 
 ## Results
 
