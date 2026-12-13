@@ -121,7 +121,7 @@ Without `-once` or `-dry-run`, Parallax walks the graph continuously (every 60s 
 
 `run.maxCallsPerSecond` (default `20`, at most `1000`) is an average budget: a graph whose calls cannot fit the interval at that rate is rejected when the plan is built. Hard limits no manifest can raise: 16 MiB per manifest, 10,000 calls per pass, 1,000 gRPC targets, and an interval of at most 24 hours.
 
-The full flag list, manifest reference, span attributes and results format are in the [README on GitHub](https://github.com/ImmersiveFusion/parallax#readme).
+The full flag list, manifest reference, span attributes and results format are in the [reference on GitHub](https://github.com/ImmersiveFusion/parallax/blob/main/docs/reference.md).
 
 ## Tags
 
