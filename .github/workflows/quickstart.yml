@@ -1,0 +1,169 @@
+name: Quick start
+
+# Runs the README quick start and the "Check one of your own services" example
+# on a GitHub runner, as a reader would, and checks what the README says the
+# reader will see. The README shows no UI, so there are no screenshots.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quickstart-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The README uses the image without a tag (latest), so this does too: the
+  # point is to test what a reader gets today.
+  PARALLAX_IMAGE: immersivefusion/parallax
+
+jobs:
+  quickstart:
+    name: README quick start
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Work outside the checkout, as a reader would, so the repo's own
+      # examples/shop.yaml cannot stand in for the download.
+      - name: Prepare a scratch directory
+        run: mkdir -p "$RUNNER_TEMP/qs"
+
+      - name: 'README step 1: get the example manifest'
+        working-directory: ${{ runner.temp }}/qs
+        run: |
+          curl -fsSLo shop.yaml https://raw.githubusercontent.com/ImmersiveFusion/parallax/v0.2.0/examples/shop.yaml
+          test -s shop.yaml || { echo "::error::README step 1 broke: shop.yaml is empty"; exit 1; }
+
+      - name: 'README step 2: dry run prints the expected plan'
+        working-directory: ${{ runner.temp }}/qs
+        run: |
+          set +e
+          docker run --rm -i "$PARALLAX_IMAGE" -manifest - -dry-run < shop.yaml > dryrun.txt 2> dryrun.err
+          code=$?
+          set -e
+          cat dryrun.txt
+          cat dryrun.err
+          if (( code != 0 )); then
+            echo "::error::README step 2 broke: dry run exited $code, expected 0"
+            exit 1
+          fi
+          # Copied from the README's "You should see" block.
+          cat > expected.txt <<'EOF'
+          Parallax dry run: shop
+            blast radius: 2 node(s), 3 call(s) per pass
+            cadence: every 1m0s, spread across the interval (about 0.05 calls/s, limit 20.00)
+            per-call timeout: 5s
+            load: none (repeat-safe probes only)
+
+          Calls:
+            + frontend GET http://frontend.shop.svc.cluster.local:8080/healthz
+            + frontend GET http://frontend.shop.svc.cluster.local:8080/api/products
+            + checkout grpc checkout.shop.svc.cluster.local:9090 /grpc.health.v1.Health/Check (server)
+
+          Refused:
+            - frontend POST http://frontend.shop.svc.cluster.local:8080/api/cart
+                not repeat-safe: Parallax only calls GET, HEAD and gRPC health automatically
+            - payment-provider GET https://api.payments.example.com/v1/status
+                node is not marked owned: Parallax never calls a system you don't own
+          EOF
+          if ! diff -u expected.txt dryrun.txt; then
+            echo "::error::README step 2 broke: dry run output differs from the README (diff above)"
+            exit 1
+          fi
+          echo "Dry run output matches the README."
+
+      # The README example points at the reader's own service. The stand-in is
+      # the smallest local HTTP server that answers GET /healthz with 200:
+      # Python's http.server serving a file named healthz. The example has no
+      # gRPC node, so no gRPC server is needed.
+      - name: 'Example: start a local stand-in service'
+        run: |
+          mkdir -p "$RUNNER_TEMP/standin"
+          echo ok > "$RUNNER_TEMP/standin/healthz"
+          nohup python3 -m http.server 18080 --bind 127.0.0.1 --directory "$RUNNER_TEMP/standin" \
+            > "$RUNNER_TEMP/standin.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/standin.pid"
+          deadline=$((SECONDS + 30))
+          until curl -fsS -o /dev/null http://127.0.0.1:18080/healthz; do
+            if (( SECONDS > deadline )); then
+              echo "::error::stand-in service did not start within 30s"
+              cat "$RUNNER_TEMP/standin.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "Stand-in answers GET /healthz."
+
+      # The README says what a leftover placeholder produces. Run the block
+      # with the placeholder untouched and check that it fails as described.
+      - name: 'Example: an unreplaced placeholder is rejected'
+        working-directory: ${{ runner.temp }}/qs
+        run: |
+          cat > my-system.yaml <<'EOF'
+          apiVersion: parallax/v1
+          kind: Manifest
+          metadata:
+            name: my-system
+          graph:
+            nodes:
+              - name: my-service
+                owned: true
+                http:
+                  baseURL: <your-service-base-url>
+                  routes:
+                    - {method: GET, path: /healthz}
+          EOF
+          set +e
+          docker run --rm -i "$PARALLAX_IMAGE" -manifest - -once < my-system.yaml 2> placeholder.err
+          code=$?
+          set -e
+          cat placeholder.err
+          if (( code != 2 )) || ! grep -q 'invalid manifest' placeholder.err; then
+            echo "::error::README example broke: a leftover placeholder exited $code, the README says 2 with 'invalid manifest'"
+            exit 1
+          fi
+          echo "Placeholder is rejected as the README says."
+
+      # The README block, with <your-service-base-url> replaced by the stand-in.
+      # The stand-in runs on the runner, and inside a container localhost is
+      # the container itself, so the run adds --network host, as the README
+      # tells Linux readers to do for a service on their own machine.
+      - name: 'Example: one real pass exits 0'
+        working-directory: ${{ runner.temp }}/qs
+        run: |
+          sed -i 's#<your-service-base-url>#http://127.0.0.1:18080#' my-system.yaml
+          cat my-system.yaml
+          set +e
+          docker run --rm -i --network host "$PARALLAX_IMAGE" -manifest - -once < my-system.yaml 2> pass.err
+          code=$?
+          set -e
+          echo "exit code: $code"
+          cat pass.err
+          if (( code != 0 )); then
+            echo "::error::README example broke: one pass exited $code, expected 0"
+            exit 1
+          fi
+          last=$(grep -v '^$' pass.err | tail -n 1)
+          if ! grep -Eq 'msg="pass complete" calls=1 unanswered=0' <<< "$last"; then
+            echo "::error::README example broke: the last log line is not 'pass complete' with calls=1 unanswered=0: $last"
+            exit 1
+          fi
+          echo "One real pass answered and exited 0."
+
+      - name: Clean up
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/standin.pid" ]]; then
+            kill "$(cat "$RUNNER_TEMP/standin.pid")" 2> /dev/null || true
+          fi
+          docker ps -aq --filter "ancestor=$PARALLAX_IMAGE" | xargs -r docker rm -f || true
